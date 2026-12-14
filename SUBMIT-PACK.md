@@ -44,7 +44,7 @@ demo and unit tests.
 ## Links
 
 - GitHub repo: https://github.com/uyk272866-tech/long-tail-wallet-brief-agent
-- Demo video:
+- Demo video: https://youtu.be/yOHurWolgnk
 - X build-in-public post:
 - X account:
 
