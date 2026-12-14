@@ -7,7 +7,9 @@ movers, trending overlap, and an evidence-backed watch list.
 
 Built for the **Superteam × CoinGecko Long Tail Hackathon** (AI Agents track).
 
-![Setup state](screenshots/1-setup-state.png)
+![Live brief for a public wallet](screenshots/2-brief-state.png)
+
+![Setup state without a CoinGecko key](screenshots/1-setup-state.png)
 
 ## Quick start
 
