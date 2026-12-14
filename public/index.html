@@ -91,7 +91,13 @@ function setupCard() {
 }
 
 function renderBrief(b) {
-  const rows = b.positions.map((p) => `<tr>
+  // Show every priced position plus a few unpriced examples; a wallet can
+  // hold thousands of dust/airdrop mints and listing them all buries the brief.
+  const pricedRows = b.positions.filter((p) => p.priced);
+  const unpricedRows = b.positions.filter((p) => !p.priced);
+  const shown = [...pricedRows, ...unpricedRows.slice(0, 3)];
+  const hiddenUnpriced = unpricedRows.length - Math.min(3, unpricedRows.length);
+  const rows = shown.map((p) => `<tr>
       <td><b>${esc(p.symbol)}</b>${p.name ? ` <span class="muted">${esc(p.name)}</span>` : ""}
           ${p.priced ? "" : ' <span class="muted">(unpriced)</span>'}</td>
       <td>${esc(p.amount)}</td><td>${p.priceUsd === null ? "—" : usd(p.priceUsd)}</td>
@@ -114,7 +120,8 @@ function renderBrief(b) {
         ${b.summary.unpricedCount ? `· ${b.summary.unpricedCount} unpriced (excluded from totals)` : ""}
         · generated ${esc(b.generatedAt)}</p>
       <table><thead><tr><th>Asset</th><th>Amount</th><th>Price</th><th>24h</th><th>Value</th><th>Share</th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="6" class="muted">No SOL or SPL token holdings found for this wallet.</td></tr>'}</tbody></table>
+      <tbody>${rows || '<tr><td colspan="6" class="muted">No SOL or SPL token holdings found for this wallet.</td></tr>'}
+      ${hiddenUnpriced > 0 ? `<tr><td colspan="6" class="muted">…and ${hiddenUnpriced} more unpriced mint(s), excluded from totals.</td></tr>` : ""}</tbody></table>
     </div>
     <div class="card"><h2>Agent scores</h2><div class="scores">
       ${score("Concentration risk", b.scores.concentration)}
@@ -152,6 +159,14 @@ async function run() {
 
 go.addEventListener("click", run);
 input.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+
+// Deep link: ?address=<wallet> pre-fills the input and runs the brief once,
+// so a demo link can land straight on a generated brief.
+const deepLinkAddress = new URLSearchParams(location.search).get("address");
+if (deepLinkAddress) {
+  input.value = deepLinkAddress;
+  run();
+}
 
 fetch("/api/status").then((r) => r.json()).then((s) => { if (!s.hasKey) setupCard(); }).catch(() => {});
 </script>
