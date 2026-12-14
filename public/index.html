@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Wallet Brief Agent — Solana holdings × CoinGecko market data</title>
+<style>
+  :root { --bg:#0b1020; --card:#141b33; --line:#26305a; --text:#e8ecf8; --muted:#9aa7cc;
+          --accent:#14f195; --accent2:#9945ff; --warn:#ffb454; --bad:#ff6b81; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: radial-gradient(1000px 500px at 80% -10%, #2a1b5e 0%, var(--bg) 55%); color:var(--text); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 34px; margin: 0 0 6px; letter-spacing: .2px; }
+  h1 .grad { background: linear-gradient(90deg, var(--accent), var(--accent2));
+             -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--muted); margin: 0 0 28px; line-height: 1.55; }
+  .row { display:flex; gap:10px; flex-wrap: wrap; }
+  input { flex:1 1 420px; padding: 14px 16px; border-radius: 12px; border:1px solid var(--line);
+          background:#0e1430; color:var(--text); font-size:15px; font-family: ui-monospace, monospace; }
+  button { padding: 14px 22px; border:0; border-radius:12px; cursor:pointer; font-size:15px; font-weight:600;
+           background: linear-gradient(90deg, var(--accent), #7c5cff); color:#071018; }
+  button:disabled { opacity:.55; cursor:wait; }
+  .card { background: var(--card); border:1px solid var(--line); border-radius:16px;
+          padding:20px 22px; margin-top:18px; }
+  .card h2 { margin:0 0 12px; font-size:17px; }
+  .muted { color: var(--muted); }
+  .setup { border-color: var(--warn); }
+  .setup code, .mono { font-family: ui-monospace, monospace; background:#0e1430;
+                       padding:2px 6px; border-radius:6px; }
+  table { width:100%; border-collapse: collapse; font-size:14px; }
+  th, td { text-align:right; padding:8px 6px; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child { text-align:left; }
+  th { color: var(--muted); font-weight:600; }
+  .up { color: var(--accent); } .down { color: var(--bad); }
+  .scores { display:grid; grid-template-columns: repeat(auto-fit, minmax(180px,1fr)); gap:12px; }
+  .score { background:#0e1430; border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .score .n { font-size:30px; font-weight:700; }
+  .score .l { color:var(--muted); font-size:13px; margin-top:2px; }
+  ul { margin: 6px 0 0; padding-left: 18px; line-height:1.6; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; }
+  .chip { border:1px solid var(--line); background:#0e1430; border-radius:999px;
+          padding:5px 12px; font-size:13px; }
+  .foot { margin-top:26px; color:var(--muted); font-size:13px; line-height:1.7; }
+  .error { border-color: var(--bad); }
+  .big { font-size:30px; font-weight:700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Wallet <span class="grad">Brief Agent</span></h1>
+  <p class="sub">Paste any Solana wallet address. The agent reads its holdings from Solana
+     mainnet RPC (read-only — no signing, no transactions), prices them with live
+     CoinGecko market data, and writes a structured brief: concentration, volatility
+     exposure, movers, trending overlap, and a watch list with evidence.</p>
+
+  <div class="row">
+    <input id="address" placeholder="Solana wallet address, e.g. BprP4bKAXtMSF8F6kzXHZVGh3gQVSBEFVpGcoHQmDWY3"
+           autocomplete="off" spellcheck="false" />
+    <button id="go">Generate brief</button>
+  </div>
+
+  <div id="out"></div>
+
+  <p class="foot">Market data by <a href="https://www.coingecko.com" style="color:var(--accent)">CoinGecko</a>.
+     Holdings read from Solana mainnet RPC. Informational only — not financial advice.</p>
+</div>
+
+<script>
+const out = document.getElementById("out");
+const input = document.getElementById("address");
+const go = document.getElementById("go");
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const usd = (n) => n === null || n === undefined ? "unpriced"
+  : "$" + Number(n).toLocaleString("en-US", { maximumFractionDigits: 2 });
+const pct = (n) => n === null || n === undefined ? "—"
+  : `<span class="${n >= 0 ? "up" : "down"}">${n >= 0 ? "+" : ""}${n}%</span>`;
+
+function setupCard() {
+  out.innerHTML = `<div class="card setup"><h2>One setup step left</h2>
+    <p class="muted" style="line-height:1.7">This agent briefs from <b>live</b> CoinGecko data,
+    so it needs a free CoinGecko Demo API key before it will show any numbers —
+    no placeholder data, ever.</p>
+    <ul>
+      <li>Get a free Demo key at <span class="mono">coingecko.com/en/api/pricing</span></li>
+      <li>Copy <code>.env.example</code> to <code>.env</code> and set <code>COINGECKO_API_KEY=your_key</code></li>
+      <li>Restart with <code>npm start</code>, then paste a wallet address above</li>
+    </ul></div>`;
+}
+
+function renderBrief(b) {
+  const rows = b.positions.map((p) => `<tr>
+      <td><b>${esc(p.symbol)}</b>${p.name ? ` <span class="muted">${esc(p.name)}</span>` : ""}
+          ${p.priced ? "" : ' <span class="muted">(unpriced)</span>'}</td>
+      <td>${esc(p.amount)}</td><td>${p.priceUsd === null ? "—" : usd(p.priceUsd)}</td>
+      <td>${pct(p.change24hPct)}</td><td>${usd(p.valueUsd)}</td>
+      <td>${p.sharePct === null ? "—" : p.sharePct + "%"}</td></tr>`).join("");
+  const score = (label, s) => `<div class="score"><div class="n">${s.score}<span class="muted" style="font-size:15px">/100</span></div>
+      <div class="l">${label} · ${esc(s.band)}</div></div>`;
+  const trending = b.trending.map((t) =>
+    `<span class="chip">#${t.rank} ${esc(t.symbol)} <span class="muted">${esc(t.name)}</span></span>`).join("");
+  const watch = b.watch.map((w) => `<li>${esc(w)}</li>`).join("");
+  const ctx = b.marketContext?.totalMarketCapUsd
+    ? `<p class="muted">Total crypto market cap <b style="color:var(--text)">${usd(b.marketContext.totalMarketCapUsd)}</b>
+       (${pct(b.marketContext.marketCapChange24hPct?.toFixed?.(2))} 24h) ·
+       BTC dominance <b style="color:var(--text)">${b.marketContext.btcDominancePct?.toFixed(1)}%</b></p>` : "";
+
+  out.innerHTML = `
+    <div class="card"><h2>Brief for <span class="mono">${esc(b.wallet)}</span></h2>
+      <div class="big">${usd(b.summary.totalValueUsd)}</div>
+      <p class="muted">priced value · ${b.summary.pricedCount} priced / ${b.summary.positionCount} positions
+        ${b.summary.unpricedCount ? `· ${b.summary.unpricedCount} unpriced (excluded from totals)` : ""}
+        · generated ${esc(b.generatedAt)}</p>
+      <table><thead><tr><th>Asset</th><th>Amount</th><th>Price</th><th>24h</th><th>Value</th><th>Share</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="6" class="muted">No SOL or SPL token holdings found for this wallet.</td></tr>'}</tbody></table>
+    </div>
+    <div class="card"><h2>Agent scores</h2><div class="scores">
+      ${score("Concentration risk", b.scores.concentration)}
+      ${score("Volatility exposure", b.scores.volatilityExposure)}
+      ${score("Data confidence", b.scores.dataConfidence)}
+    </div></div>
+    <div class="card"><h2>Market context &amp; trending</h2>${ctx}
+      <div class="chips">${trending}</div>
+      ${b.trendingHeld.length ? `<p class="muted">You hold trending assets: <b style="color:var(--text)">${esc(b.trendingHeld.join(", "))}</b></p>` : ""}
+    </div>
+    <div class="card"><h2>Watch list</h2><ul>${watch}</ul></div>
+    <p class="foot">Sources: ${b.sources.map(esc).join("; ")}.<br>${esc(b.attribution)} ${esc(b.disclaimer)}</p>`;
+}
+
+async function run() {
+  const address = input.value.trim();
+  if (!address) { input.focus(); return; }
+  go.disabled = true; go.textContent = "Reading chain + market…";
+  try {
+    const res = await fetch("/api/brief?address=" + encodeURIComponent(address));
+    const body = await res.json();
+    if (!res.ok) {
+      if (body.code === "MISSING_COINGECKO_KEY") setupCard();
+      else out.innerHTML = `<div class="card error"><h2>Could not generate the brief</h2>
+        <p class="muted">${esc(body.error)}</p></div>`;
+      return;
+    }
+    renderBrief(body);
+  } catch (e) {
+    out.innerHTML = `<div class="card error"><h2>Network error</h2><p class="muted">${esc(e.message)}</p></div>`;
+  } finally {
+    go.disabled = false; go.textContent = "Generate brief";
+  }
+}
+
+go.addEventListener("click", run);
+input.addEventListener("keydown", (e) => { if (e.key === "Enter") run(); });
+
+fetch("/api/status").then((r) => r.json()).then((s) => { if (!s.hasKey) setupCard(); }).catch(() => {});
+</script>
+</body>
+</html>
